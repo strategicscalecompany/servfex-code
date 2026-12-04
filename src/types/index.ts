@@ -249,6 +249,8 @@ export interface FAQ {
 export interface ServicePackage {
   id: string;
   serviceId: string;
+  /** Set when this package is a sub-package of another package (1 nesting level). */
+  parentPackageId?: string | null;
   // New fields
   name: string;
   shortDescription?: string | null;

@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { useParams } from 'react-router-dom';
+import { useParams, useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   FolderOpen,
@@ -8,8 +8,7 @@ import {
   Upload,
   X,
   Package,
-  ChevronDown,
-  ChevronUp,
+  ChevronRight,
   Layers,
   ImageIcon,
   Video,
@@ -27,7 +26,6 @@ import { hostMediaIfNeeded } from '../../api/upload';
 import { ServiceCategory, ServiceSubCategory, ServicePackage } from '../../types';
 import { Modal } from '../../components/common/Modal';
 import { ConfirmModal } from '../../components/common/ConfirmModal';
-import { PackageFormModal } from './PackageFormModal';
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -525,92 +523,27 @@ export const SubCategoryForm: React.FC<{
 
 // ─── Sub-Category Tile ────────────────────────────────────────────────────────
 
-interface PackageSectionGroup {
-  title: string | null;
-  packages: any[];
-}
-
 const SubCategoryTile: React.FC<{
+  categoryId: string;
   subCat: ServiceSubCategory;
   categoryServices: any[];
   onEdit: (subCat: ServiceSubCategory) => void;
   onDelete: (subCat: ServiceSubCategory) => void;
-}> = ({ subCat, categoryServices, onEdit, onDelete }) => {
-  const queryClient = useQueryClient();
-  const [packagesOpen, setPackagesOpen] = useState(false);
+}> = ({ categoryId, subCat, categoryServices, onEdit, onDelete }) => {
+  const navigate = useNavigate();
+  const packagesPath = `/our-app/services/${categoryId}/${subCat.id}`;
 
-  // Package Form Modal State
-  const [isPackageModalOpen, setIsPackageModalOpen] = useState(false);
-  const [editingPackage, setEditingPackage] = useState<ServicePackage | null>(null);
-
-  // Services in this sub-category
-  const subCatServices = categoryServices.filter((s: any) => s.subCategoryId === subCat.id);
-
-  // Collect all packages from services in this sub-category
-  const allPackages = subCatServices.flatMap((s: any) =>
-    (s.packages || []).map((p: ServicePackage) => ({ ...p, _serviceName: s.name }))
-  );
-
-  // Extract all distinct existing section titles
-  const existingSections = Array.from(
-    new Set(
-      allPackages
-        .map((p: any) => p.sectionTitle)
-        .filter((t: any): t is string => Boolean(t && t.trim()))
-    )
-  );
-
-  // Group packages by section title sequence:
-  // If a package has a section title, it starts a new section.
-  // Subsequent packages without a title belong to that same section.
-  const sections: PackageSectionGroup[] = [];
-  let activeSection: PackageSectionGroup | null = null;
-
-  for (const pkg of allPackages) {
-    if (pkg.sectionTitle && pkg.sectionTitle.trim()) {
-      activeSection = {
-        title: pkg.sectionTitle.trim(),
-        packages: [pkg],
-      };
-      sections.push(activeSection);
-    } else {
-      if (!activeSection) {
-        activeSection = {
-          title: null,
-          packages: [],
-        };
-        sections.push(activeSection);
-      }
-      activeSection.packages.push(pkg);
-    }
-  }
-
-  // Delete package mutation
-  const deletePkgMutation = useMutation({
-    mutationFn: async (pkgId: string) => {
-      await apiClient.delete(`/admin/packages/${pkgId}`);
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['category-services'] });
-      queryClient.invalidateQueries({ queryKey: ['sub-categories'] });
-      queryClient.invalidateQueries({ queryKey: ['all-catalog-services-list'] });
-    },
-    onError: (err: any) => {
-      alert(err.response?.data?.error?.message || err.message || 'Failed to delete package');
-    },
-  });
-
-  const handleDeletePackage = (pkg: any) => {
-    if (window.confirm(`Are you sure you want to delete package "${pkg.name}"?`)) {
-      deletePkgMutation.mutate(pkg.id);
-    }
-  };
+  const packageCount = categoryServices
+    .filter((s: any) => s.subCategoryId === subCat.id)
+    .reduce((n: number, s: any) => n + (s.packages?.length || 0), 0);
 
   const thumbImg = subCat.bannerImages?.[0] || subCat.iconUrl;
 
   return (
-    <div className="bg-white rounded-2xl border border-gray-200 shadow-2xs overflow-hidden">
-      {/* Tile Header */}
+    <div
+      onClick={() => navigate(packagesPath)}
+      className="bg-white rounded-2xl border border-gray-200 shadow-2xs overflow-hidden cursor-pointer hover:border-indigo-300 hover:shadow-sm transition"
+    >
       <div className="p-4 flex flex-col sm:flex-row items-start sm:items-center gap-4">
         {/* Banner / Icon Thumbnail */}
         <div className="w-16 h-14 sm:w-20 sm:h-16 rounded-xl overflow-hidden shrink-0 bg-indigo-50 border border-indigo-100 flex items-center justify-center relative">
@@ -627,11 +560,6 @@ const SubCategoryTile: React.FC<{
               <Video className="w-3 h-3 text-emerald-400" />
             </span>
           )}
-          {subCat.bannerImages && subCat.bannerImages.length > 1 && (
-            <span className="absolute top-1 right-1 bg-black/75 backdrop-blur-xs text-white px-1 py-0.2 rounded text-[9px] font-semibold">
-              +{subCat.bannerImages.length}
-            </span>
-          )}
         </div>
 
         {/* Info */}
@@ -639,7 +567,7 @@ const SubCategoryTile: React.FC<{
           <div className="flex items-center gap-2 flex-wrap">
             <h3 className="font-bold text-sm text-gray-900">{subCat.name}</h3>
             <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">
-              {allPackages.length} {allPackages.length === 1 ? 'package' : 'packages'}
+              {packageCount} {packageCount === 1 ? 'package' : 'packages'}
             </span>
             <span
               className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
@@ -655,34 +583,12 @@ const SubCategoryTile: React.FC<{
                 {subCat.bannerImages.length} {subCat.bannerImages.length === 1 ? 'banner' : 'banners'}
               </span>
             )}
-            {existingSections.length > 0 && (
-              <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-purple-50 text-purple-700 border border-purple-100">
-                {existingSections.length} {existingSections.length === 1 ? 'section' : 'sections'}
-              </span>
-            )}
           </div>
-          {allPackages.length > 0 && (
-            <p className="text-xs text-gray-500 mt-0.5">
-              {allPackages.length} package{allPackages.length !== 1 ? 's' : ''} organized in {sections.length} {sections.length === 1 ? 'section' : 'sections'}
-            </p>
-          )}
+          <p className="text-xs text-gray-500 mt-0.5">Click to view and manage packages</p>
         </div>
 
         {/* Action Buttons */}
-        <div className="flex items-center gap-2 shrink-0">
-          {/* Create Package - opens Create Package modal */}
-          <button
-            onClick={() => {
-              setEditingPackage(null);
-              setIsPackageModalOpen(true);
-            }}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-semibold transition shadow-xs"
-          >
-            <Package className="w-3.5 h-3.5" />
-            Create Package
-          </button>
-
-          {/* Edit Sub-Category with pencil icon */}
+        <div className="flex items-center gap-2 shrink-0" onClick={(e) => e.stopPropagation()}>
           <button
             onClick={() => onEdit(subCat)}
             className="p-2 text-gray-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition"
@@ -690,8 +596,6 @@ const SubCategoryTile: React.FC<{
           >
             <Edit2 className="w-4 h-4" />
           </button>
-
-          {/* Delete Sub-Category */}
           <button
             onClick={() => onDelete(subCat)}
             className="p-2 text-gray-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition"
@@ -699,213 +603,15 @@ const SubCategoryTile: React.FC<{
           >
             <Trash2 className="w-4 h-4" />
           </button>
-
-          {/* Packages dropdown toggle */}
           <button
-            onClick={() => setPackagesOpen(!packagesOpen)}
+            onClick={() => navigate(packagesPath)}
             className="p-2 text-gray-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition"
-            title={packagesOpen ? 'Hide packages' : 'Show packages'}
+            title="Open packages"
           >
-            {packagesOpen ? <ChevronUp className="w-4 h-4 text-indigo-600" /> : <ChevronDown className="w-4 h-4" />}
+            <ChevronRight className="w-4 h-4" />
           </button>
         </div>
       </div>
-
-      {/* Packages Section Accordion */}
-      {packagesOpen && (
-        <div className="border-t border-indigo-100 bg-gradient-to-b from-indigo-50/30 to-gray-50/50 p-4 space-y-4">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2 text-xs font-bold text-indigo-900">
-              <Package className="w-4 h-4 text-indigo-600" />
-              <span>Packages in {subCat.name} ({allPackages.length})</span>
-            </div>
-            <button
-              onClick={() => {
-                setEditingPackage(null);
-                setIsPackageModalOpen(true);
-              }}
-              className="inline-flex items-center gap-1 text-xs font-bold text-indigo-600 hover:text-indigo-800 transition"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              Add Another Package
-            </button>
-          </div>
-
-          {allPackages.length === 0 ? (
-            <div className="py-8 text-center text-xs text-gray-500 bg-white rounded-xl border border-dashed border-gray-300 space-y-2">
-              <Package className="w-6 h-6 text-gray-300 mx-auto" />
-              <p className="font-semibold text-gray-600">No packages created for this sub-category yet.</p>
-              <p className="text-gray-400">Click "Create Package" above to add your first service package.</p>
-              <button
-                onClick={() => {
-                  setEditingPackage(null);
-                  setIsPackageModalOpen(true);
-                }}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-semibold shadow-xs transition mt-1"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                Create Package Now
-              </button>
-            </div>
-          ) : (
-            <div className="space-y-4">
-              {sections.map((sec, secIdx) => (
-                <div
-                  key={secIdx}
-                  className="bg-white rounded-xl border border-gray-200/90 shadow-2xs overflow-hidden"
-                >
-                  {/* Section Title Heading */}
-                  {sec.title ? (
-                    <div className="bg-gradient-to-r from-indigo-50 via-purple-50/50 to-white px-4 py-2.5 border-b border-indigo-100 flex items-center justify-between">
-                      <div className="flex items-center gap-2">
-                        <Layers className="w-4 h-4 text-indigo-600" />
-                        <h4 className="font-bold text-xs text-indigo-950 uppercase tracking-wide">
-                          {sec.title}
-                        </h4>
-                        <span className="text-[10px] font-bold px-2 py-0.2 rounded-full bg-indigo-100 text-indigo-700">
-                          {sec.packages.length} {sec.packages.length === 1 ? 'service' : 'services'}
-                        </span>
-                      </div>
-                      <span className="text-[10px] text-gray-400 font-medium">Section {secIdx + 1}</span>
-                    </div>
-                  ) : sections.length > 1 ? (
-                    <div className="bg-gray-50 px-4 py-2 border-b border-gray-100 flex items-center justify-between">
-                      <span className="text-xs font-semibold text-gray-600">General Packages</span>
-                      <span className="text-[10px] text-gray-400">{sec.packages.length} services</span>
-                    </div>
-                  ) : null}
-
-                  {/* Packages in this Section */}
-                  <div className="divide-y divide-gray-100 p-2 space-y-1">
-                    {sec.packages.map((pkg: any) => {
-                      const orig = Number(pkg.originalPrice) || 0;
-                      const disc = Number(pkg.discountedPrice) || 0;
-                      const savings = orig > disc ? orig - disc : 0;
-                      const savingsPct = orig > 0 && orig > disc ? Math.round((savings / orig) * 100) : 0;
-
-                      return (
-                        <div
-                          key={pkg.id}
-                          className="p-3 rounded-lg hover:bg-gray-50/80 transition flex flex-col sm:flex-row items-start sm:items-center gap-3"
-                        >
-                          {/* Card Thumbnail */}
-                          {pkg.cardImage ? (
-                            <img
-                              src={pkg.cardImage}
-                              alt={pkg.name}
-                              className="w-14 h-14 rounded-xl object-cover shrink-0 border border-gray-200"
-                            />
-                          ) : (
-                            <div className="w-14 h-14 rounded-xl bg-indigo-50 border border-indigo-100 flex items-center justify-center shrink-0">
-                              <ImageIcon className="w-5 h-5 text-indigo-400" />
-                            </div>
-                          )}
-
-                          {/* Info */}
-                          <div className="flex-1 min-w-0">
-                            <div className="flex items-center gap-2 flex-wrap">
-                              <span className="font-bold text-xs text-gray-900">{pkg.name}</span>
-                              {pkg.badgeText && (
-                                <span className="text-[9px] px-2 py-0.5 bg-amber-100 text-amber-800 rounded-full font-bold">
-                                  {pkg.badgeText}
-                                </span>
-                              )}
-                              {pkg.detailBannerVideo && (
-                                <span className="text-[9px] px-1.5 py-0.2 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded font-semibold flex items-center gap-1">
-                                  <Video className="w-2.5 h-2.5" /> Video
-                                </span>
-                              )}
-                              {pkg.offersBanner && (
-                                <span className="text-[9px] px-1.5 py-0.2 bg-purple-50 text-purple-700 border border-purple-200 rounded font-semibold">
-                                  Offer Banner
-                                </span>
-                              )}
-                            </div>
-
-                            {/* Cost and Discount side by side */}
-                            <div className="flex items-center gap-2.5 mt-1 flex-wrap">
-                              <span className="text-xs font-extrabold text-indigo-700">
-                                ₹{disc.toFixed(0)}
-                              </span>
-                              {orig > disc && (
-                                <span className="text-[11px] text-gray-400 line-through">
-                                  ₹{orig.toFixed(0)}
-                                </span>
-                              )}
-                              {savings > 0 && (
-                                <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-1.5 py-0.2 rounded border border-emerald-200">
-                                  Save ₹{savings.toFixed(0)} ({savingsPct}% OFF)
-                                </span>
-                              )}
-                              <span className="text-[11px] text-gray-500 font-medium">
-                                • {pkg.duration || '60 mins'}
-                              </span>
-                              {pkg.highlights?.length > 0 && (
-                                <span className="text-[10px] text-gray-400">
-                                  • {pkg.highlights.length} highlights
-                                </span>
-                              )}
-                              {pkg.processSteps?.length > 0 && (
-                                <span className="text-[10px] text-gray-400">
-                                  • {pkg.processSteps.length} process steps
-                                </span>
-                              )}
-                            </div>
-                          </div>
-
-                          {/* Action Buttons: Edit & Delete */}
-                          <div className="flex items-center gap-1 shrink-0 self-end sm:self-center">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setEditingPackage(pkg);
-                                setIsPackageModalOpen(true);
-                              }}
-                              className="p-1.5 text-gray-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition"
-                              title="Edit Package"
-                            >
-                              <Edit2 className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleDeletePackage(pkg)}
-                              className="p-1.5 text-gray-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition"
-                              title="Delete Package"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* Package Form Modal (Create / Edit) */}
-      <PackageFormModal
-        isOpen={isPackageModalOpen}
-        onClose={() => {
-          setIsPackageModalOpen(false);
-          setEditingPackage(null);
-        }}
-        subCategory={subCat}
-        existing={editingPackage}
-        existingSections={existingSections}
-        onSuccess={() => {
-          queryClient.invalidateQueries({ queryKey: ['category-services'] });
-          queryClient.invalidateQueries({ queryKey: ['sub-categories'] });
-          queryClient.invalidateQueries({ queryKey: ['all-catalog-services-list'] });
-          setIsPackageModalOpen(false);
-          setEditingPackage(null);
-          setPackagesOpen(true);
-        }}
-      />
-
     </div>
   );
 };
@@ -1076,6 +782,7 @@ export const CategoryDetailPage: React.FC = () => {
             {subCategories.map((subCat) => (
               <SubCategoryTile
                 key={subCat.id}
+                categoryId={activeId!}
                 subCat={subCat}
                 categoryServices={categoryServices}
                 onEdit={(sc) => setEditingSubCat(sc)}

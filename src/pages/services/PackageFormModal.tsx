@@ -322,6 +322,8 @@ interface PackageFormModalProps {
   onClose: () => void;
   subCategory: ServiceSubCategory;
   existing?: ServicePackage | null;
+  /** When set (and not editing), the new package is created as a sub-package of this one. */
+  parentPackage?: ServicePackage | null;
   existingSections?: string[];
   onSuccess: () => void;
 }
@@ -331,6 +333,7 @@ export const PackageFormModal: React.FC<PackageFormModalProps> = ({
   onClose,
   subCategory,
   existing,
+  parentPackage = null,
   existingSections = [],
   onSuccess,
 }) => {
@@ -588,6 +591,8 @@ export const PackageFormModal: React.FC<PackageFormModalProps> = ({
 
       if (existing) {
         await apiClient.patch(`/admin/packages/${existing.id}`, payload);
+      } else if (parentPackage) {
+        await apiClient.post(`/admin/packages/${parentPackage.id}/sub-packages`, payload);
       } else {
         await apiClient.post(`/admin/sub-categories/${subCategory.id}/packages`, payload);
       }
@@ -681,7 +686,13 @@ export const PackageFormModal: React.FC<PackageFormModalProps> = ({
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title={existing ? `Edit Package: ${existing.name}` : `Create Package (${subCategory.name})`}
+      title={
+        existing
+          ? `Edit ${existing.parentPackageId ? 'Sub-Package' : 'Package'}: ${existing.name}`
+          : parentPackage
+          ? `Add Sub-Package to "${parentPackage.name}"`
+          : `Create Package (${subCategory.name})`
+      }
       maxWidth="2xl"
     >
       <form onSubmit={handleSubmit} className="space-y-4 max-h-[80vh] overflow-y-auto pr-1">
