@@ -723,10 +723,26 @@ const AddServiceForm: React.FC<AddServiceFormProps> = ({ categories, initialCate
     (sc) => sc.name.trim().toLowerCase() === subCategoryName.trim().toLowerCase()
   );
 
+  const [error, setError] = useState<string | null>(null);
+
   const createMutation = useMutation({
     mutationFn: async () => {
       const autoSlug = (n: string) =>
         n.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/, '') + `-${Date.now().toString().slice(-4)}`;
+
+      // 0. A brand-new sub-category requires >=1 banner on the backend — validate before
+      // creating anything so we never leave a half-created category behind.
+      if (subCategoryName.trim() && !matchedSubCategory?.id && !banners.some(Boolean)) {
+        throw new Error(
+          'A new sub-category needs at least 1 banner image. Add a banner in the Banners step, or pick an existing sub-category.'
+        );
+      }
+
+      // Host media first so POST /admin/services stays a small JSON body.
+      // Shipping data-URIs through the Vite proxy resets the connection.
+      const iconUrl = await hostMediaIfNeeded(iconPreview, 'servfex/services/icons');
+      const bannerImages = await hostMediaList(banners, 'servfex/services/banners');
+      const bannerVideo = await hostMediaIfNeeded(videoFile, 'servfex/services/videos');
 
       // 1. Resolve Category ID (use existing or create on the fly)
       let resolvedCategoryId = matchedCategory?.id;
@@ -760,19 +776,14 @@ const AddServiceForm: React.FC<AddServiceFormProps> = ({ categories, initialCate
           } else {
             const newSubRes = await apiClient.post<{ success: boolean; data: ServiceSubCategory }>(
               `/admin/categories/${resolvedCategoryId}/sub-categories`,
-              { name: trimmedSubName }
+              { name: trimmedSubName, bannerImages: bannerImages.slice(0, 4) }
             );
             resolvedSubCategoryId = newSubRes.data?.data?.id;
           }
         }
       }
 
-      // 3. Host media first so POST /admin/services stays a small JSON body.
-      // Shipping data-URIs through the Vite proxy resets the connection.
-      const iconUrl = await hostMediaIfNeeded(iconPreview, 'servfex/services/icons');
-      const bannerImages = await hostMediaList(banners, 'servfex/services/banners');
-      const bannerVideo = await hostMediaIfNeeded(videoFile, 'servfex/services/videos');
-
+      // 3. Create the service (media already hosted above).
       await apiClient.post('/admin/services', {
         categoryId: resolvedCategoryId,
         subCategoryId: resolvedSubCategoryId || undefined,
@@ -792,6 +803,14 @@ const AddServiceForm: React.FC<AddServiceFormProps> = ({ categories, initialCate
       queryClient.invalidateQueries({ queryKey: ['categories'] });
       queryClient.invalidateQueries({ queryKey: ['sub-categories'] });
       onSuccess();
+    },
+    onError: (err: any) => {
+      setError(
+        err.response?.data?.error?.message ||
+          err.response?.data?.message ||
+          err.message ||
+          'Failed to create service'
+      );
     },
   });
 
@@ -829,6 +848,7 @@ const AddServiceForm: React.FC<AddServiceFormProps> = ({ categories, initialCate
         } else if (step < 4) {
           setStep(step + 1);
         } else {
+          setError(null);
           createMutation.mutate();
         }
       }}>
@@ -980,6 +1000,12 @@ const AddServiceForm: React.FC<AddServiceFormProps> = ({ categories, initialCate
                 </label>
               </div>
             </div>
+          </div>
+        )}
+
+        {error && (
+          <div className="mt-4 p-3 bg-red-50 border border-red-200 rounded-lg text-xs font-medium text-red-700">
+            {error}
           </div>
         )}
 
@@ -2967,7 +2993,7 @@ export const Services: React.FC = () => {
           }
         }}
         title="Archive Category"
-        message={`Archive "${deletingCategory?.name}"? This hides it from the customer app.`}
+        message={`Archive "${deletingCategory?.name}"? The category and all its services and packages will be removed from the customer app, partners and BOM hub catalogs.`}
         confirmText="Archive Category"
         requireReason={false}
         danger

@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { useParams } from 'react-router-dom';
+import { useParams, useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   FolderOpen,
@@ -26,6 +26,7 @@ import { apiClient } from '../../api/client';
 import { hostMediaIfNeeded } from '../../api/upload';
 import { ServiceCategory, ServiceSubCategory, ServicePackage } from '../../types';
 import { Modal } from '../../components/common/Modal';
+import { ConfirmModal } from '../../components/common/ConfirmModal';
 import { PackageFormModal } from './PackageFormModal';
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
@@ -219,7 +220,7 @@ const SingleVideoSlot: React.FC<{
 
 // ─── Sub-Category Form (Create / Edit) ────────────────────────────────────────
 
-const SubCategoryForm: React.FC<{
+export const SubCategoryForm: React.FC<{
   categoryId: string;
   existing?: ServiceSubCategory | null;
   existingCount: number;
@@ -533,7 +534,8 @@ const SubCategoryTile: React.FC<{
   subCat: ServiceSubCategory;
   categoryServices: any[];
   onEdit: (subCat: ServiceSubCategory) => void;
-}> = ({ subCat, categoryServices, onEdit }) => {
+  onDelete: (subCat: ServiceSubCategory) => void;
+}> = ({ subCat, categoryServices, onEdit, onDelete }) => {
   const queryClient = useQueryClient();
   const [packagesOpen, setPackagesOpen] = useState(false);
 
@@ -687,6 +689,15 @@ const SubCategoryTile: React.FC<{
             title="Edit Sub-Category"
           >
             <Edit2 className="w-4 h-4" />
+          </button>
+
+          {/* Delete Sub-Category */}
+          <button
+            onClick={() => onDelete(subCat)}
+            className="p-2 text-gray-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition"
+            title="Delete Sub-Category"
+          >
+            <Trash2 className="w-4 h-4" />
           </button>
 
           {/* Packages dropdown toggle */}
@@ -905,9 +916,46 @@ export const CategoryDetailPage: React.FC = () => {
   const { categoryId, id } = useParams<{ categoryId?: string; id?: string }>();
   const activeId = categoryId || id;
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
 
   const [isCreateSubCatOpen, setIsCreateSubCatOpen] = useState(false);
   const [editingSubCat, setEditingSubCat] = useState<ServiceSubCategory | null>(null);
+  const [deletingSubCat, setDeletingSubCat] = useState<ServiceSubCategory | null>(null);
+  const [isArchiveCategoryOpen, setIsArchiveCategoryOpen] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+
+  const deleteSubCatMutation = useMutation({
+    mutationFn: async ({ id, reason }: { id: string; reason: string }) => {
+      await apiClient.delete(`/admin/sub-categories/${id}`, { data: { reason } });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['sub-categories'] });
+      queryClient.invalidateQueries({ queryKey: ['categories'] });
+      queryClient.invalidateQueries({ queryKey: ['category-services'] });
+      queryClient.invalidateQueries({ queryKey: ['all-catalog-services-list'] });
+      setDeletingSubCat(null);
+    },
+    onError: (err: any) => {
+      setDeletingSubCat(null);
+      setDeleteError(err.response?.data?.error?.message || err.message || 'Failed to delete sub-category');
+    },
+  });
+
+  const archiveCategoryMutation = useMutation({
+    mutationFn: async ({ id, reason }: { id: string; reason: string }) => {
+      await apiClient.delete(`/admin/categories/${id}`, { data: { reason } });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['categories'] });
+      queryClient.invalidateQueries({ queryKey: ['all-catalog-services-list'] });
+      setIsArchiveCategoryOpen(false);
+      navigate('/our-app/services');
+    },
+    onError: (err: any) => {
+      setIsArchiveCategoryOpen(false);
+      setDeleteError(err.response?.data?.error?.message || err.message || 'Failed to delete category');
+    },
+  });
 
   // Fetch category info
   const { data: categories = [], isLoading: catLoading } = useQuery({
@@ -990,13 +1038,33 @@ export const CategoryDetailPage: React.FC = () => {
             </div>
           </div>
 
-          {/* Right: Create Sub-Category Button */}
-          <button
-            onClick={() => setIsCreateSubCatOpen(true)}
-            className="inline-flex items-center gap-2 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-sm font-semibold transition shadow-sm shrink-0"
-          >
-            <Plus className="w-4 h-4" />
-            Create Sub-Category
+          {/* Right: Create Sub-Category + Delete Category */}
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              onClick={() => setIsArchiveCategoryOpen(true)}
+              disabled={!category}
+              className="inline-flex items-center gap-2 px-3 py-2 border border-rose-200 text-rose-600 hover:bg-rose-50 rounded-xl text-sm font-semibold transition disabled:opacity-50"
+              title="Delete Category"
+            >
+              <Trash2 className="w-4 h-4" />
+              Delete
+            </button>
+            <button
+              onClick={() => setIsCreateSubCatOpen(true)}
+              className="inline-flex items-center gap-2 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-sm font-semibold transition shadow-sm"
+            >
+              <Plus className="w-4 h-4" />
+              Create Sub-Category
+            </button>
+          </div>
+        </div>
+      )}
+
+      {deleteError && (
+        <div className="flex items-start justify-between gap-3 p-3 bg-red-50 border border-red-200 rounded-xl text-xs font-medium text-red-700">
+          <span>{deleteError}</span>
+          <button onClick={() => setDeleteError(null)} className="text-red-400 hover:text-red-600">
+            <X className="w-4 h-4" />
           </button>
         </div>
       )}
@@ -1041,6 +1109,10 @@ export const CategoryDetailPage: React.FC = () => {
                 subCat={subCat}
                 categoryServices={categoryServices}
                 onEdit={(sc) => setEditingSubCat(sc)}
+                onDelete={(sc) => {
+                  setDeleteError(null);
+                  setDeletingSubCat(sc);
+                }}
               />
             ))}
           </div>
@@ -1088,6 +1160,36 @@ export const CategoryDetailPage: React.FC = () => {
           />
         )}
       </Modal>
+
+      {/* Delete Sub-Category Confirm */}
+      <ConfirmModal
+        isOpen={!!deletingSubCat}
+        onClose={() => setDeletingSubCat(null)}
+        onConfirm={(reason) => {
+          if (deletingSubCat) deleteSubCatMutation.mutate({ id: deletingSubCat.id, reason });
+        }}
+        title="Delete Sub-Category"
+        message={`Delete "${deletingSubCat?.name}"? Its packages will be removed from the customer app, partners and BOM hub catalogs. Past bookings are kept.`}
+        confirmText="Delete Sub-Category"
+        isLoading={deleteSubCatMutation.isPending}
+        requireReason
+        danger
+      />
+
+      {/* Delete Category Confirm */}
+      <ConfirmModal
+        isOpen={isArchiveCategoryOpen}
+        onClose={() => setIsArchiveCategoryOpen(false)}
+        onConfirm={(reason) => {
+          if (activeId) archiveCategoryMutation.mutate({ id: activeId, reason });
+        }}
+        title="Delete Category"
+        message={`Delete "${category?.name}"? The category and all its services and packages will be removed from the customer app, partners and BOM hub catalogs. Past bookings are kept.`}
+        confirmText="Delete Category"
+        isLoading={archiveCategoryMutation.isPending}
+        requireReason
+        danger
+      />
     </div>
   );
 };

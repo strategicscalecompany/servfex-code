@@ -21,6 +21,7 @@ import { apiClient } from '../../api/client';
 import { ServiceCategory, ServiceSubCategory } from '../../types';
 import { Modal } from '../../components/common/Modal';
 import { ConfirmModal } from '../../components/common/ConfirmModal';
+import { SubCategoryForm } from '../services/CategoryDetailPage';
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -143,22 +144,6 @@ const SubCategoryPanel: React.FC<SubCategoryPanelProps> = ({ categoryId, categor
     },
   });
 
-  const createMutation = useMutation({
-    mutationFn: async () => {
-      await apiClient.post(`/admin/categories/${categoryId}/sub-categories`, {
-        name: subName.trim(),
-        displayOrder: subOrder,
-      });
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['sub-categories', categoryId] });
-      queryClient.invalidateQueries({ queryKey: ['categories'] });
-      setIsAdding(false);
-      setSubName('');
-      setSubOrder(0);
-    },
-  });
-
   const updateMutation = useMutation({
     mutationFn: async ({ id, name, displayOrder }: { id: string; name: string; displayOrder: number }) => {
       await apiClient.patch(`/admin/sub-categories/${id}`, { name, displayOrder });
@@ -217,39 +202,24 @@ const SubCategoryPanel: React.FC<SubCategoryPanelProps> = ({ categoryId, categor
         )}
       </div>
 
-      {/* Add Row */}
-      {isAdding && (
-        <div className="mx-6 mb-3 p-3 bg-white rounded-lg border border-indigo-200 flex items-center gap-2">
-          <input
-            autoFocus
-            type="text"
-            placeholder="Sub-category name (e.g. Large Appliances)"
-            value={subName}
-            onChange={(e) => setSubName(e.target.value)}
-            className="flex-1 px-2.5 py-1.5 text-sm border border-gray-300 rounded-md focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
-          />
-          <input
-            type="number"
-            title="Display order"
-            value={subOrder}
-            onChange={(e) => setSubOrder(parseInt(e.target.value) || 0)}
-            className="w-16 px-2 py-1.5 text-sm border border-gray-300 rounded-md text-center"
-          />
-          <button
-            onClick={() => createMutation.mutate()}
-            disabled={!subName.trim() || createMutation.isPending}
-            className="px-3 py-1.5 bg-indigo-600 text-white text-xs font-semibold rounded-md hover:bg-indigo-700 disabled:opacity-50 transition"
-          >
-            {createMutation.isPending ? 'Saving…' : 'Save'}
-          </button>
-          <button
-            onClick={() => { setIsAdding(false); setSubName(''); }}
-            className="p-1.5 text-gray-400 hover:text-gray-600 rounded-md hover:bg-gray-100 transition"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-      )}
+      {/* Add Sub-Category — full form with the required banner image(s) */}
+      <Modal
+        isOpen={isAdding}
+        onClose={() => setIsAdding(false)}
+        title={`Create Sub-Category in ${categoryName}`}
+        maxWidth="lg"
+      >
+        <SubCategoryForm
+          categoryId={categoryId}
+          existingCount={subCategories.length}
+          onSuccess={() => {
+            queryClient.invalidateQueries({ queryKey: ['sub-categories', categoryId] });
+            queryClient.invalidateQueries({ queryKey: ['categories'] });
+            setIsAdding(false);
+          }}
+          onCancel={() => setIsAdding(false)}
+        />
+      </Modal>
 
       {/* List */}
       {subCategories.length === 0 && !isAdding ? (
@@ -327,7 +297,7 @@ const SubCategoryPanel: React.FC<SubCategoryPanelProps> = ({ categoryId, categor
           if (deletingSubCat) deleteMutation.mutate({ id: deletingSubCat.id, reason });
         }}
         title="Delete Sub-Category"
-        message={`Delete "${deletingSubCat?.name}"? Services in this sub-category will become uncategorised.`}
+        message={`Delete "${deletingSubCat?.name}"? Its packages will be removed from the customer app, partners and BOM hub catalogs. Past bookings are kept.`}
         confirmText="Delete"
         requireReason
         danger
@@ -749,7 +719,7 @@ export const Categories: React.FC = () => {
           if (deletingCategory) deleteMutation.mutate({ id: deletingCategory.id, reason });
         }}
         title="Archive Category"
-        message={`Archive "${deletingCategory?.name}"? This hides it from the customer app. Services remain untouched.`}
+        message={`Archive "${deletingCategory?.name}"? The category and all its services and packages will be removed from the customer app, partners and BOM hub catalogs. Past bookings are kept.`}
         confirmText="Archive Category"
         requireReason
         danger
