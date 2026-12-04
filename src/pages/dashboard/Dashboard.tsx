@@ -32,6 +32,7 @@ interface VendorRevenueRow {
   companyName: string;
   category: string;
   warehouseHub: string;
+  hubName: string;
   employeesCount: number;
   completedJobs: number;
   grossRevenue: number;
@@ -40,13 +41,15 @@ interface VendorRevenueRow {
   employeesShare: number;
 }
 
-const WAREHOUSE_OPTIONS = [
-  { id: 'ALL', name: 'All Hubs (Platform Total)', weight: 1.0, city: 'All Regions' },
-  { id: 'Central Logistics Hub (Hyderabad)', name: 'Central Logistics Hub (Hyderabad)', weight: 0.45, city: 'Hyderabad' },
-  { id: 'West Fulfillment Depot (Mumbai)', name: 'West Fulfillment Depot (Mumbai)', weight: 0.25, city: 'Mumbai' },
-  { id: 'South Operations Depot (Bengaluru)', name: 'South Operations Depot (Bengaluru)', weight: 0.18, city: 'Bengaluru' },
-  { id: 'North Logistics Depot (Delhi NCR)', name: 'North Logistics Depot (Delhi NCR)', weight: 0.12, city: 'Delhi NCR' },
-];
+interface HubOption {
+  id: string;
+  name: string;
+  /** Share (0-1) of platform revenue produced by this hub; 1 for "All Hubs". */
+  weight: number;
+  city: string;
+}
+
+const ALL_HUBS_OPTION: HubOption = { id: 'ALL', name: 'All Hubs (Platform Total)', weight: 1.0, city: 'All Regions' };
 
 export const Dashboard: React.FC = () => {
   const [timeRange, setTimeRange] = useState<'TODAY' | 'WEEK' | 'MONTH'>('MONTH');
@@ -69,7 +72,7 @@ export const Dashboard: React.FC = () => {
     queryKey: ['vendors-dashboard-list'],
     queryFn: async () => {
       try {
-        const res = await apiClient.get('/admin/vendors?limit=20');
+        const res = await apiClient.get('/admin/vendors?limit=100');
         return res.data.data;
       } catch {
         return [];
@@ -88,8 +91,22 @@ export const Dashboard: React.FC = () => {
 
   const stats = data!;
 
+  // Real hubs = partner vendors (each vendor's warehouse IS the fulfillment hub).
+  const vendorList: any[] = Array.isArray(vendorsData) ? vendorsData : [];
+  const vendorGross = (v: any) => Number(v.lifetimeRevenue || v.todayRevenue || 0);
+  const totalVendorGross = vendorList.reduce((sum, v) => sum + vendorGross(v), 0);
+  const hubOptions: HubOption[] = [
+    ALL_HUBS_OPTION,
+    ...vendorList.map((v: any) => ({
+      id: v.id as string,
+      name: (v.warehouseName || v.companyName || 'Hub') as string,
+      weight: totalVendorGross > 0 ? vendorGross(v) / totalVendorGross : 0,
+      city: (v.warehouseLocation || v.location || v.warehouseName || v.companyName || 'Hub') as string,
+    })),
+  ];
+
   // Hub selection data adjustments
-  const activeWarehouseObj = WAREHOUSE_OPTIONS.find((w) => w.id === selectedWarehouse) || WAREHOUSE_OPTIONS[0];
+  const activeWarehouseObj = hubOptions.find((w) => w.id === selectedWarehouse) || ALL_HUBS_OPTION;
   const warehouseWeight = activeWarehouseObj.weight;
 
   // Base gross revenue calculation taking into account timeframe & selected hub
@@ -128,7 +145,8 @@ export const Dashboard: React.FC = () => {
   // Scaled weekly bar graph data based on hub selection and real gross volume
   const daysOfWeek = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
   const weeklyTrendData = daysOfWeek.map((day) => {
-    const dayTotal = currentGross > 0 ? Math.round((currentGross / 7) * warehouseWeight) : 0;
+    // currentGross is already scaled to the selected hub.
+    const dayTotal = currentGross > 0 ? Math.round(currentGross / 7) : 0;
     return {
       day,
       admin: Math.round((dayTotal * adminPercentage) / 100),
@@ -143,14 +161,15 @@ export const Dashboard: React.FC = () => {
   // Vendor revenue table items (API merged with calculated income share and hub hubs)
   const masterVendorList: VendorRevenueRow[] = (
     vendorsData && Array.isArray(vendorsData) && vendorsData.length > 0
-      ? vendorsData.map((v: any, idx: number) => {
-          const assignedHub = v.warehouseLocation || v.warehouseName || WAREHOUSE_OPTIONS[(idx % (WAREHOUSE_OPTIONS.length - 1)) + 1].id;
+      ? vendorsData.map((v: any) => {
+          const assignedHub = v.id as string;
           const vGross = Number(v.lifetimeRevenue || v.todayRevenue || 0);
           return {
             id: v.id,
             companyName: v.companyName,
             category: v.category || (v.companyName.includes('Cool') || v.companyName.includes('AC') ? 'HVAC & AC' : 'General Services'),
             warehouseHub: assignedHub,
+            hubName: v.warehouseName || v.companyName || 'Hub',
             employeesCount: Array.isArray(v.employees) ? v.employees.length : 0,
             completedJobs: v.completedJobsCount || v.completedJobs || 0,
             grossRevenue: vGross,
@@ -192,7 +211,7 @@ export const Dashboard: React.FC = () => {
                 onChange={(e) => setSelectedWarehouse(e.target.value)}
                 className="bg-transparent font-extrabold text-slate-900 text-xs outline-none cursor-pointer pr-1"
               >
-                {WAREHOUSE_OPTIONS.map((wh) => (
+                {hubOptions.map((wh) => (
                   <option key={wh.id} value={wh.id} className="font-medium text-slate-800">
                     {wh.name}
                   </option>
@@ -683,7 +702,7 @@ export const Dashboard: React.FC = () => {
                     <td className="py-3.5 px-4 text-slate-500 font-medium">
                       <div className="flex items-center gap-1.5">
                         <Boxes className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
-                        <span className="truncate max-w-[140px]">{row.warehouseHub}</span>
+                        <span className="truncate max-w-[140px]">{row.hubName}</span>
                       </div>
                     </td>
                     <td className="py-3.5 px-4 font-bold text-slate-800">{row.employeesCount} Staff</td>
