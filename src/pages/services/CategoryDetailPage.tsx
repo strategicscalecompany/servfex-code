@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   FolderOpen,
@@ -916,12 +916,9 @@ export const CategoryDetailPage: React.FC = () => {
   const { categoryId, id } = useParams<{ categoryId?: string; id?: string }>();
   const activeId = categoryId || id;
   const queryClient = useQueryClient();
-  const navigate = useNavigate();
-
   const [isCreateSubCatOpen, setIsCreateSubCatOpen] = useState(false);
   const [editingSubCat, setEditingSubCat] = useState<ServiceSubCategory | null>(null);
   const [deletingSubCat, setDeletingSubCat] = useState<ServiceSubCategory | null>(null);
-  const [isArchiveCategoryOpen, setIsArchiveCategoryOpen] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const deleteSubCatMutation = useMutation({
@@ -938,22 +935,6 @@ export const CategoryDetailPage: React.FC = () => {
     onError: (err: any) => {
       setDeletingSubCat(null);
       setDeleteError(err.response?.data?.error?.message || err.message || 'Failed to delete sub-category');
-    },
-  });
-
-  const archiveCategoryMutation = useMutation({
-    mutationFn: async ({ id, reason }: { id: string; reason: string }) => {
-      await apiClient.delete(`/admin/categories/${id}`, { data: { reason } });
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['categories'] });
-      queryClient.invalidateQueries({ queryKey: ['all-catalog-services-list'] });
-      setIsArchiveCategoryOpen(false);
-      navigate('/our-app/services');
-    },
-    onError: (err: any) => {
-      setIsArchiveCategoryOpen(false);
-      setDeleteError(err.response?.data?.error?.message || err.message || 'Failed to delete category');
     },
   });
 
@@ -1038,25 +1019,14 @@ export const CategoryDetailPage: React.FC = () => {
             </div>
           </div>
 
-          {/* Right: Create Sub-Category + Delete Category */}
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              onClick={() => setIsArchiveCategoryOpen(true)}
-              disabled={!category}
-              className="inline-flex items-center gap-2 px-3 py-2 border border-rose-200 text-rose-600 hover:bg-rose-50 rounded-xl text-sm font-semibold transition disabled:opacity-50"
-              title="Delete Category"
-            >
-              <Trash2 className="w-4 h-4" />
-              Delete
-            </button>
-            <button
-              onClick={() => setIsCreateSubCatOpen(true)}
-              className="inline-flex items-center gap-2 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-sm font-semibold transition shadow-sm"
-            >
-              <Plus className="w-4 h-4" />
-              Create Sub-Category
-            </button>
-          </div>
+          {/* Right: Create Sub-Category Button */}
+          <button
+            onClick={() => setIsCreateSubCatOpen(true)}
+            className="inline-flex items-center gap-2 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-sm font-semibold transition shadow-sm shrink-0"
+          >
+            <Plus className="w-4 h-4" />
+            Create Sub-Category
+          </button>
         </div>
       )}
 
@@ -1172,21 +1142,6 @@ export const CategoryDetailPage: React.FC = () => {
         message={`Delete "${deletingSubCat?.name}"? Its packages will be removed from the customer app, partners and BOM hub catalogs. Past bookings are kept.`}
         confirmText="Delete Sub-Category"
         isLoading={deleteSubCatMutation.isPending}
-        requireReason
-        danger
-      />
-
-      {/* Delete Category Confirm */}
-      <ConfirmModal
-        isOpen={isArchiveCategoryOpen}
-        onClose={() => setIsArchiveCategoryOpen(false)}
-        onConfirm={(reason) => {
-          if (activeId) archiveCategoryMutation.mutate({ id: activeId, reason });
-        }}
-        title="Delete Category"
-        message={`Delete "${category?.name}"? The category and all its services and packages will be removed from the customer app, partners and BOM hub catalogs. Past bookings are kept.`}
-        confirmText="Delete Category"
-        isLoading={archiveCategoryMutation.isPending}
         requireReason
         danger
       />

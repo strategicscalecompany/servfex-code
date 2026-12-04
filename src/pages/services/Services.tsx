@@ -2465,7 +2465,12 @@ export const Services: React.FC = () => {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['categories'] });
+      queryClient.invalidateQueries({ queryKey: ['services'] });
       setDeletingCategory(null);
+    },
+    onError: (err: any) => {
+      setDeletingCategory(null);
+      window.alert(err.response?.data?.error?.message || err.message || 'Failed to delete category');
     },
   });
 
@@ -2688,6 +2693,13 @@ export const Services: React.FC = () => {
                               title="Edit Category"
                             >
                               <Edit2 className="w-4 h-4" />
+                            </button>
+                            <button
+                              onClick={() => setDeletingCategory(category)}
+                              className="p-2 text-gray-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition"
+                              title="Delete Category"
+                            >
+                              <Trash2 className="w-4 h-4" />
                             </button>
                             <button
                               onClick={() => {
@@ -2992,9 +3004,10 @@ export const Services: React.FC = () => {
             deleteCategoryMutation.mutate({ id: deletingCategory.id, reason: reason || 'Archived by Admin' });
           }
         }}
-        title="Archive Category"
-        message={`Archive "${deletingCategory?.name}"? The category and all its services and packages will be removed from the customer app, partners and BOM hub catalogs.`}
-        confirmText="Archive Category"
+        title="Delete Category"
+        message={`Delete "${deletingCategory?.name}"? The category and all its services and packages will be removed from the customer app, partners and BOM hub catalogs. Past bookings are kept.`}
+        confirmText="Delete Category"
+        isLoading={deleteCategoryMutation.isPending}
         requireReason={false}
         danger
       />
